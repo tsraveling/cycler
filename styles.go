@@ -68,6 +68,7 @@ var (
 	greenStyle     = lipgloss.NewStyle().Foreground(green)
 	redStyle       = lipgloss.NewStyle().Foreground(red)
 	orangeStyle    = lipgloss.NewStyle().Foreground(orange)
+	maroonStyle    = lipgloss.NewStyle().Foreground(red).Bold(true)
 	srcStyle       = lipgloss.NewStyle().Foreground(srcYellow)
 	textStyle      = lipgloss.NewStyle().Foreground(text)
 	boldStyle      = lipgloss.NewStyle().Foreground(text).Bold(true)

@@ -63,6 +63,9 @@ type model struct {
 	// config list selections, one per tab
 	sel      int
 	selBlock int
+	// the mode the config screen edits. independent of the live mode: moving
+	// it changes what you are configuring, never what the day is running.
+	modeSel int
 	// where a new item lands in the list; len(Items) appends
 	insertAt int
 	tab      configTab
@@ -110,12 +113,19 @@ func finishFor(s *dayState) finishInfo {
 	return finishInfo{date: d, done: done, skipped: skipped}
 }
 
-// where to land when no other screen claims the session
+// where to land when no other screen claims the session. first run means
+// nothing is configured anywhere, not merely that the live mode is empty: an
+// empty mode is a day off, which the cycler itself says better.
 func (m model) homeScreen() screen {
-	if len(m.c.Items) == 0 && len(m.c.Blocks) == 0 {
-		return scrFirstRun
+	if len(m.c.Blocks) > 0 {
+		return scrCycler
 	}
-	return scrCycler
+	for _, md := range m.c.Modes {
+		if len(md.Items) > 0 {
+			return scrCycler
+		}
+	}
+	return scrFirstRun
 }
 
 func (m model) Init() tea.Cmd { return tickCmd() }
@@ -148,9 +158,19 @@ func readSources(items []item, blocks []block) map[string]sourceResult {
 	return out
 }
 
+// the items whose sources are worth reading: the live mode's, plus the ones
+// on screen while config is open. a parked mode costs no file reads.
+func (m model) liveItems() []item {
+	items := m.c.items()
+	if (m.scr == scrConfig || m.scr == scrForm) && !m.editingLive() {
+		items = append(slices.Clone(items), m.selItems()...)
+	}
+	return items
+}
+
 // reads every source inline; only for startup
 func (m *model) refreshSources() {
-	m.src = readSources(m.c.Items, m.c.Blocks)
+	m.src = readSources(m.liveItems(), m.c.Blocks)
 }
 
 // reads every source off the update loop. only the newest read is applied.
@@ -159,10 +179,10 @@ func (m *model) sourcesCmd() tea.Cmd {
 	m.srcPending++
 	m.srcIssued = nowFn()
 	gen := m.srcGen
-	items := slices.Clone(m.c.Items)
+	items := slices.Clone(m.liveItems())
 	blocks := slices.Clone(m.c.Blocks)
 	var key *previewKey
-	if m.f != nil {
+	if m.f != nil && m.f.kind != formMode {
 		k := m.f.key()
 		key = &k
 	}

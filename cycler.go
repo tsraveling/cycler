@@ -62,20 +62,39 @@ func (m model) updateCycler(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.prompt = newConfirm(confirmPass, "Pass for this cycle?")
 		}
 
+	case "M":
+		return m.requestModeSwitch()
+
 	case "F":
 		m.prompt = newConfirm(confirmFinish, "Finish day?")
 	}
 	return m, nil
 }
 
+// switches straight away when nothing is under way, and asks first when
+// something is
+func (m model) requestModeSwitch() (tea.Model, tea.Cmd) {
+	next := m.c.nextMode(m.c.activeIndex())
+	if next == m.c.activeIndex() {
+		return m, nil
+	}
+	if m.modeSwitchNeedsPrompt() {
+		m.prompt = newIdxConfirm(confirmModeSwitch, "Switch to new mode?", next)
+		return m, nil
+	}
+	return m, m.switchMode(next)
+}
+
 func (m model) handleCyclerPrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	res := m.prompt.handle(msg)
-	kind := m.prompt.kind
+	kind, idx := m.prompt.kind, m.prompt.idx
 	m.prompt = nil
 	if res != confirmYes {
 		return m, nil
 	}
 	switch kind {
+	case confirmModeSwitch:
+		return m, m.switchMode(idx)
 	case confirmComplete:
 		cmd := m.advance(false)
 		return m, cmd
@@ -120,6 +139,8 @@ func (m model) updateEmptyDay(key string) (tea.Model, tea.Cmd) {
 	case "c", "C":
 		cmd := m.openConfig()
 		return m, cmd
+	case "M":
+		return m.requestModeSwitch()
 	case "F":
 		m.prompt = newConfirm(confirmFinish, "Finish day?")
 	}
@@ -241,24 +262,41 @@ func (m model) cyclerKeys() []string {
 	if m.inCyclerBlock() {
 		keys = slices.Insert(keys, len(keys)-3, "f finish block", "e extend")
 	}
+	if len(m.c.Modes) > 1 {
+		keys = slices.Insert(keys, len(keys)-3, "M mode")
+	}
 	return keys
 }
 
 // the rows above the counter: the block trail when the day has one, then the
 // cycler trail. the date rides on whichever row is on top.
 func (m model) cyclerHead(cw int) []string {
+	name := m.modeName()
 	if !m.blocksOff() {
-		return []string{m.blockHeadRow(cw), m.renderCrumbs(cw)}
+		return []string{m.blockHeadRow(cw), m.crumbRow(cw, name, "")}
 	}
-	date := m.dateLabel()
-	crumbW := max(1, cw-lipgloss.Width(date)-2)
-	crumbs := m.renderCrumbs(crumbW)
-	return []string{crumbs + spaces(cw-lipgloss.Width(crumbs)-lipgloss.Width(date)) + date}
+	return []string{m.crumbRow(cw, name, m.dateLabel())}
+}
+
+// the item trail, with the live mode and then the date right-aligned after it.
+// the tail is sized first and never takes more than half the row, so the trail
+// scrolls rather than being squeezed out of sight by a long mode name.
+func (m model) crumbRow(cw int, name, date string) string {
+	tail := modeTail(name, date, cw/2)
+	if tail == "" {
+		return m.renderCrumbs(cw)
+	}
+	body := m.renderCrumbs(max(1, cw-lipgloss.Width(tail)-2))
+	return tailRow(body, tail, cw)
 }
 
 func (m model) emptyDayView() string {
 	cw, ch := contentWidth(m.w), contentHeight(m.h)
-	help := fixedHelp(emptyDayHelp, cw)
+	keys := emptyDayHelp
+	if len(m.c.Modes) > 1 {
+		keys = slices.Insert(slices.Clone(keys), 1, "M mode")
+	}
+	help := fixedHelp(keys, cw)
 	if m.prompt != nil {
 		help = []string{promptStyle.Render(m.prompt.prompt + " y/n")}
 	}
@@ -270,9 +308,17 @@ func (m model) emptyDayView() string {
 		body = append(body, "")
 		body = append(body, rows...)
 	}
+	// with no trail to compete with, the label gets the whole row
+	name := m.modeName()
 	var head []string
-	if !m.blocksOff() {
+	switch {
+	case !m.blocksOff():
 		head = []string{m.blockHeadRow(cw)}
+		if tail := modeTail(name, "", cw); tail != "" {
+			head = append(head, tailRow("", tail, cw))
+		}
+	case name != "":
+		head = []string{tailRow("", modeTail(name, m.dateLabel(), cw), cw)}
 	}
 	return renderPanel(stackContent(head, body, help, ch), m.w, m.h, gray)
 }
@@ -304,7 +350,7 @@ func (m model) sourceLine() statusLine {
 	}
 	if m.s.Timer == timerDone {
 		if up := m.s.upcoming(m.c); up >= 0 {
-			next := m.c.Items[up]
+			next := m.c.items()[up]
 			r := m.src[next.ID]
 			return statusLine{text: "Next: " + next.Name + ": " + r.text, style: r.style()}
 		}
@@ -338,9 +384,9 @@ type crumb struct {
 // has already been settled in the cycle so the trail doesn't shed items as
 // they hit their daily limit
 func (m model) crumbs() ([]crumb, int) {
-	cs := make([]crumb, 0, len(m.c.Items))
+	cs := make([]crumb, 0, len(m.c.items()))
 	cur := 0
-	for _, it := range m.c.Items {
+	for _, it := range m.c.items() {
 		done, passed := m.s.doneThisCycle(it.ID), m.s.passedThisCycle(it.ID)
 		if it.ID != m.s.Current && !done && !passed && !m.s.eligible(it) {
 			continue
@@ -454,6 +500,10 @@ func (m model) renderCounter(cw int) string {
 	}
 	dots := make([]dot, 0, len(m.s.Log)+1)
 	for _, e := range m.s.Log {
+		if e.Break {
+			dots = append(dots, dot{modeBreakGlyph, grayStyle})
+			continue
+		}
 		dots = append(dots, dot{counterGlyph(e.Skipped, e.Last), grayStyle})
 	}
 	if m.c.indexOf(m.s.Current) >= 0 {

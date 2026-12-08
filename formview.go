@@ -226,6 +226,10 @@ func (m model) formView() string {
 		title = "Edit block"
 	case f.kind == formBlock:
 		title = "New block"
+	case f.kind == formMode && f.editID != "":
+		title = "Edit mode"
+	case f.kind == formMode:
+		title = "New mode"
 	case f.editID != "":
 		title = "Edit item"
 	}
@@ -243,6 +247,14 @@ func (m model) formView() string {
 				return []string{one}
 			}
 			return []string{f.label(fl, name), value}
+		}
+
+		if f.kind == formMode {
+			lines := []string{f.label(fName, "Name"), f.textView(fName), "", f.buttons()}
+			if f.err != "" {
+				lines = append(lines, redStyle.Render(truncWidth(f.err, fw)))
+			}
+			return lines
 		}
 
 		var lines []string

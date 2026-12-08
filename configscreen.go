@@ -15,6 +15,7 @@ const detailMinCols = 60
 func (m *model) openConfig() tea.Cmd {
 	m.prompt = nil
 	m.ext = nil
+	m.modeSel = m.c.activeIndex()
 	m.sel = max(0, m.c.indexOf(m.s.Current))
 	m.selBlock = clamp(m.selBlock, 0, max(0, len(m.c.Blocks)-1))
 	m.tab = tabCycler
@@ -35,14 +36,22 @@ func (m model) updateConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateBlocks(msg)
 	}
 	if m.prompt != nil {
-		if m.prompt.handle(msg) == confirmYes {
-			m.deleteSelected()
-		}
+		kind, idx := m.prompt.kind, m.prompt.idx
+		res := m.prompt.handle(msg)
 		m.prompt = nil
+		if res != confirmYes {
+			return m, nil
+		}
+		if kind == confirmModeDelete {
+			cmd := m.deleteMode(idx)
+			m.modeSel, m.sel = 0, 0
+			return m, cmd
+		}
+		m.deleteSelected()
 		return m, nil
 	}
 
-	n := len(m.c.Items)
+	n := len(m.selItems())
 	switch msg.String() {
 	case "a":
 		m.insertAt = n
@@ -55,6 +64,22 @@ func (m model) updateConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	case "?":
 		m.toggleHelp()
+		return m, nil
+	case "M":
+		m.modeSel = m.c.nextMode(m.modeSel)
+		m.sel = 0
+		return m, m.sourcesCmd()
+	case "N":
+		return m, m.openModeForm(-1)
+	case "E":
+		if m.c.editableMode(m.modeSel) {
+			return m, m.openModeForm(m.modeSel)
+		}
+		return m, nil
+	case "D":
+		if m.c.editableMode(m.modeSel) {
+			m.prompt = newIdxConfirm(confirmModeDelete, "Delete mode? y/n", m.modeSel)
+		}
 		return m, nil
 	}
 	if n == 0 {
@@ -82,27 +107,37 @@ func (m model) updateConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) moveSelected(dir int) {
+	items := m.selItems()
 	to := m.sel + dir
-	if to < 0 || to >= len(m.c.Items) {
+	if to < 0 || to >= len(items) {
 		return
 	}
-	m.c.Items[m.sel], m.c.Items[to] = m.c.Items[to], m.c.Items[m.sel]
+	items[m.sel], items[to] = items[to], items[m.sel]
 	m.sel = to
 	m.c.save()
 }
 
+// a delete in a parked mode must leave the running cycle untouched, so the
+// day only hears about it when the cursor is on the live mode
 func (m *model) deleteSelected() {
+	items := m.selItems()
 	i := m.sel
-	id := m.c.Items[i].ID
-	m.c.Items = append(m.c.Items[:i], m.c.Items[i+1:]...)
-	if id == m.s.Current {
-		m.s.handOff(m.c)
-		m.carry = 0
+	if i < 0 || i >= len(items) {
+		return
 	}
-	m.s.reconcile(m.c)
+	id := items[i].ID
+	live := m.editingLive()
+	m.c.setModeItems(m.modeSel, append(items[:i], items[i+1:]...))
+	if live {
+		if id == m.s.Current {
+			m.s.handOff(m.c)
+			m.carry = 0
+		}
+		m.s.reconcile(m.c)
+		m.s.save()
+	}
 	m.c.save()
-	m.s.save()
-	m.sel = clamp(m.sel, 0, max(0, len(m.c.Items)-1))
+	m.sel = clamp(m.sel, 0, max(0, len(m.selItems())-1))
 }
 
 // @region config:view -- LIST + DETAIL PANE
@@ -113,14 +148,19 @@ func (m model) configView() string {
 	}
 	w, h := m.w, m.h
 	cw, ch := contentWidth(w), contentHeight(h)
-	head := []string{m.tabHeader(), ""}
+	head := []string{m.tabHeader()}
+	if len(m.c.Modes) > 1 {
+		head = append(head, m.modeRow(m.modeSel, cw))
+	}
+	head = append(head, "")
 
-	if len(m.c.Items) == 0 {
+	if len(m.selItems()) == 0 {
 		body := []string{center(grayStyle.Render("No items yet."), cw)}
-		return renderPanel(stackContent(head, body, fixedHelp(configEmptyHelp, cw), ch), w, h, orange)
+		empty := m.withModeKeys(configEmptyHelp, len(configEmptyHelp)-1)
+		return renderPanel(stackContent(head, body, fixedHelp(empty, cw), ch), w, h, orange)
 	}
 
-	help := toggledHelp(configHelp, m.c.HelpFull, cw)
+	help := toggledHelp(m.withModeKeys(configHelp, 6), m.c.HelpFull, cw)
 	if m.prompt != nil {
 		help = []string{promptStyle.Render(m.prompt.prompt)}
 	}
@@ -158,7 +198,8 @@ func (m model) configView() string {
 
 // the item list, windowed around the selection when it outgrows the panel
 func (m model) listRows(w, rows int) []string {
-	n := len(m.c.Items)
+	items := m.selItems()
+	n := len(items)
 	start := 0
 	if n > rows {
 		start = clamp(m.sel-rows/2, 0, n-rows)
@@ -167,7 +208,7 @@ func (m model) listRows(w, rows int) []string {
 
 	out := make([]string, 0, end-start)
 	for i := start; i < end; i++ {
-		it := m.c.Items[i]
+		it := items[i]
 		name := truncWidth(it.Name, w-3)
 		switch {
 		case i == m.sel:
@@ -185,7 +226,11 @@ func (m model) detailRows(w, rows int) []string {
 	if w < 8 {
 		return nil
 	}
-	it := m.c.Items[m.sel]
+	items := m.selItems()
+	if m.sel < 0 || m.sel >= len(items) {
+		return nil
+	}
+	it := items[m.sel]
 	const labelW = 8
 	vw := max(1, w-labelW)
 	row := func(label, val string, style lipgloss.Style) string {

@@ -18,7 +18,11 @@ var (
 		"tab blocks", "esc back", "? help",
 	}
 	configEmptyHelp = []string{"a to add first item", "tab blocks"}
-	blocksHelp      = []string{
+	// the mode keys, spliced in ahead of `tab blocks`. only N is offered while
+	// DEFAULT stands alone, because the other three have nothing to act on.
+	modeNewHelp  = []string{"N new mode"}
+	modeFullHelp = []string{"M mode", "N new mode", "E rename", "D del mode"}
+	blocksHelp   = []string{
 		"a add", "o insert", "e/enter edit", "j/k move", "d delete",
 		"tab cycler", "esc back", "? help",
 	}

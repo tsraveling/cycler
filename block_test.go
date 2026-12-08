@@ -459,8 +459,8 @@ func TestInsertAfterSelection(t *testing.T) {
 	m = editField(m, fTimer)
 	m = typeText(m, "1")
 	m = saveFormKeys(m)
-	if len(m.c.Items) != 4 || m.c.Items[2].Name != "New" {
-		t.Fatalf("o should insert after the selection: %v", names(m.c.Items))
+	if len(m.c.items()) != 4 || m.c.items()[2].Name != "New" {
+		t.Fatalf("o should insert after the selection: %v", names(m.c.items()))
 	}
 }
 

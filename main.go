@@ -20,6 +20,7 @@ cycler keys:
   space   start / pause; on DONE, move to the next item
   c       complete early (y/n); on DONE, move to the next item
   s       skip item (y/n)
+  M       switch cycler mode (y/n while an item is under way)
   p       pass a rationed item for this cycle (y/n)
   f       finish the current block early (y/n)
   e       extend the current block
@@ -30,6 +31,10 @@ cycler keys:
 
 configure keys:
   tab           switch between Cycler Config and Block Admin
+  M             move the mode cursor (does not change the live mode)
+  N             new mode
+  E             rename the cursor's mode
+  D             delete the cursor's mode (y/n)
   a             add
   o             insert after the selection
   e, enter      edit
@@ -37,6 +42,9 @@ configure keys:
   J/K, ⇧↑/⇧↓    reorder (items only)
   d             delete (y/n)
   esc           back
+
+mode form:
+  Name              what the mode is called
 
 item form:
   Name              what the item is called
@@ -80,6 +88,19 @@ blocks:
 
   on a day none of your blocks run on, c starts an open-ended cycler
   from the current time; it runs until F or midnight.
+
+modes:
+  a mode is a whole alternate set of cycler items. DEFAULT always
+  exists and cannot be renamed or deleted; any mode you add sits
+  beside it. blocks are global and shared by every mode.
+
+  M on the cycler switches the live mode, wrapping. the switch cancels
+  the running timer, starts the new mode at its first item, and marks
+  the day's counter with a separator. the cycle position of the mode
+  you left is not kept.
+
+  in configure, M only moves which mode you are editing. the live mode
+  changes from the cycler screen, never from here.
 
 sources:
   Markdown TODO   first unchecked checkbox in a file

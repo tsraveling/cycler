@@ -35,6 +35,7 @@ type formKind int
 const (
 	formItem formKind = iota
 	formBlock
+	formMode
 )
 
 // cursor positions in the active-on control: two presets, then Mo..Su
@@ -137,6 +138,20 @@ func newItemForm(it *item, w int) *form {
 	return f
 }
 
+func newModeForm(md *mode, w int) *form {
+	f := &form{kind: formMode, focus: fName}
+	f.base()
+	name := newInput(maxNameLen)
+	name.Placeholder = "Name"
+	f.ins[fName] = []*textinput.Model{name}
+	if md != nil {
+		f.editID = md.ID
+		name.SetValue(md.Name)
+	}
+	f.finish(md == nil, w)
+	return f
+}
+
 // prefillStart and prefillDays carry the `o` insert-after hint; prefillStart is
 // -1 when adding plain
 func newBlockForm(b *block, prefillStart int, prefillDays []int, w int) *form {
@@ -232,6 +247,12 @@ func (f *form) isCycler() bool { return f.kind == formBlock && blockTypes[f.btyp
 
 // the navigable rows, in order, for this form's kind
 func (f *form) lines() []formLine {
+	if f.kind == formMode {
+		return []formLine{
+			{f: fName, text: true, cells: 1},
+			{f: fButtons, cells: 1},
+		}
+	}
 	if f.kind == formBlock {
 		off := f.isCycler()
 		return []formLine{
@@ -370,6 +391,9 @@ type previewKey struct {
 func (f *form) key() previewKey { return previewKey{sourceTypes[f.typ], f.val(fSrc, 0)} }
 
 func (f *form) refreshPreview() {
+	if f.kind == formMode {
+		return
+	}
 	f.preview = readSource(sourceTypes[f.typ], f.val(fSrc, 0))
 }
 
@@ -435,10 +459,22 @@ func (f *form) saveReady() bool {
 
 func (m *model) openForm(idx int) tea.Cmd {
 	var it *item
-	if idx >= 0 && idx < len(m.c.Items) {
-		it = &m.c.Items[idx]
+	if items := m.selItems(); idx >= 0 && idx < len(items) {
+		it = &items[idx]
 	}
 	m.f = newItemForm(it, m.w)
+	m.prompt = nil
+	m.scr = scrForm
+	return m.f.focusCell()
+}
+
+// idx < 1 adds, because DEFAULT at 0 is never editable
+func (m *model) openModeForm(idx int) tea.Cmd {
+	var md *mode
+	if idx > 0 && idx < len(m.c.Modes) {
+		md = &m.c.Modes[idx]
+	}
+	m.f = newModeForm(md, m.w)
 	m.prompt = nil
 	m.scr = scrForm
 	return m.f.focusCell()
@@ -681,10 +717,33 @@ func (m *model) cancelForm() {
 
 func (m *model) saveForm() tea.Cmd {
 	m.f.err = ""
-	if m.f.kind == formBlock {
+	switch m.f.kind {
+	case formBlock:
 		return m.saveBlockForm()
+	case formMode:
+		return m.saveModeForm()
 	}
 	return m.saveItemForm()
+}
+
+// a new mode is added at the end and the config cursor follows it, so its
+// items can be filled in at once. the live mode is left alone.
+func (m *model) saveModeForm() tea.Cmd {
+	f := m.f
+	name := strings.TrimSpace(f.val(fName, 0))
+	if name == "" {
+		f.err = "Name is required"
+		return nil
+	}
+	if f.editID == "" {
+		m.modeSel = m.c.addMode(name)
+		m.sel = 0
+	} else if i := m.c.modeIndex(f.editID); i > 0 {
+		m.c.Modes[i].Name = name
+	}
+	m.c.save()
+	m.closeForm()
+	return m.sourcesCmd()
 }
 
 func (m *model) saveItemForm() tea.Cmd {
@@ -712,13 +771,25 @@ func (m *model) saveItemForm() tea.Cmd {
 		Source:       sourceTypes[f.typ],
 		SourceConfig: strings.TrimSpace(f.val(fSrc, 0)),
 	}
+	live := m.editingLive()
 	if it.ID == "" {
 		it.ID = newID()
-		at := clamp(m.insertAt, 0, len(m.c.Items))
-		m.c.Items = slices.Insert(m.c.Items, at, it)
+		items := m.selItems()
+		at := clamp(m.insertAt, 0, len(items))
+		m.c.setModeItems(m.modeSel, slices.Insert(items, at, it))
 		m.sel = at
-	} else if p := m.c.byID(it.ID); p != nil {
+	} else if p := m.editedItem(it.ID); p != nil {
 		*p = it
+	}
+
+	// an edit in a parked mode is invisible to the day, so none of the
+	// reconciliation below applies to it
+	if !live {
+		m.c.save()
+		m.srcGen++
+		m.src[it.ID] = f.preview
+		m.closeForm()
+		return nil
 	}
 
 	// a duration change resets an unstarted current item; a started one keeps

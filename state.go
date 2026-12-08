@@ -45,6 +45,9 @@ type entry struct {
 	Skipped bool   `json:"skipped"`
 	// was the last item of its cycle
 	Last bool `json:"last"`
+	// a mode switch rather than an item: it carries no ItemID and every
+	// tally steps over it
+	Break bool `json:"break,omitempty"`
 }
 
 type dayState struct {
@@ -120,6 +123,9 @@ func freshState(date string, c *config) *dayState {
 
 func (s *dayState) counts() (done, skipped int) {
 	for _, e := range s.Log {
+		if e.Break {
+			continue
+		}
 		if e.Skipped {
 			skipped++
 		} else {
@@ -142,7 +148,7 @@ func (s *dayState) weekday() time.Weekday {
 func (s *dayState) countToday(id string) int {
 	n := 0
 	for _, e := range s.Log {
-		if e.ItemID == id {
+		if !e.Break && e.ItemID == id {
 			n++
 		}
 	}
@@ -170,7 +176,7 @@ func (s *dayState) passedThisCycle(id string) bool {
 
 // first item that can run today, in list order; -1 when the day is empty
 func (s *dayState) firstEligible(c *config) int {
-	for i, it := range c.Items {
+	for i, it := range c.items() {
 		if s.eligible(it) {
 			return i
 		}
@@ -181,15 +187,15 @@ func (s *dayState) firstEligible(c *config) int {
 // points the cycle at item i with a fresh, unstarted timer. a negative or
 // out-of-range index leaves no current item, which is the empty-day state.
 func (s *dayState) setCurrent(c *config, i int) {
-	if i < 0 || i >= len(c.Items) {
+	if i < 0 || i >= len(c.items()) {
 		s.Current = ""
 		s.Timer = timerIdle
 		s.Remaining = 0
 		return
 	}
-	s.Current = c.Items[i].ID
+	s.Current = c.items()[i].ID
 	s.Timer = timerIdle
-	s.Remaining = c.Items[i].Seconds
+	s.Remaining = c.items()[i].Seconds
 }
 
 // keeps Current pointing at an item that can still run today
@@ -210,12 +216,22 @@ func (s *dayState) reconcile(c *config) {
 // ends the cycle: the newest entry logged in it becomes its last, and the
 // per-cycle sets reset
 func (s *dayState) closeCycle() {
-	if n := len(s.Log); n > 0 && s.doneThisCycle(s.Log[n-1].ItemID) {
+	if n := len(s.Log); n > 0 && !s.Log[n-1].Break && s.doneThisCycle(s.Log[n-1].ItemID) {
 		s.Log[n-1].Last = true
 	}
 	s.CycleDone = nil
 	s.Passed = nil
 	s.Cycle++
+}
+
+// marks a mode switch in the day's log. the separator stands in for the large
+// dot the interrupted cycle will never get. a switch that follows nothing, or
+// another switch, adds none.
+func (s *dayState) logModeBreak() {
+	if len(s.Log) == 0 || s.Log[len(s.Log)-1].Break {
+		return
+	}
+	s.Log = append(s.Log, entry{Break: true})
 }
 
 // logs the current item and moves to the next, wrapping into a new cycle
@@ -227,7 +243,7 @@ func (s *dayState) advance(c *config, skipped bool) {
 		return
 	}
 	next := s.nextOpen(c)
-	s.Log = append(s.Log, entry{ItemID: s.Current, Name: c.Items[i].Name, Skipped: skipped, Last: next < 0})
+	s.Log = append(s.Log, entry{ItemID: s.Current, Name: c.items()[i].Name, Skipped: skipped, Last: next < 0})
 	s.CycleDone = append(s.CycleDone, s.Current)
 	if next < 0 {
 		s.closeCycle()
@@ -266,7 +282,7 @@ func (s *dayState) handOff(c *config) {
 // first item in list order that can still run this cycle, other than the
 // current one; -1 when the current item closes the cycle
 func (s *dayState) nextOpen(c *config) int {
-	for i, it := range c.Items {
+	for i, it := range c.items() {
 		if it.ID == s.Current || s.doneThisCycle(it.ID) || s.passedThisCycle(it.ID) {
 			continue
 		}
@@ -285,7 +301,7 @@ func (s *dayState) upcoming(c *config) int {
 	if next := s.nextOpen(c); next >= 0 {
 		return next
 	}
-	for i, it := range c.Items {
+	for i, it := range c.items() {
 		if it.ID == s.Current && it.TimesPerDay > 0 && s.countToday(it.ID)+1 >= it.TimesPerDay {
 			continue
 		}

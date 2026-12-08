@@ -85,7 +85,7 @@ func (m model) updateGap(msg tea.KeyMsg, nextIdx int) (tea.Model, tea.Cmd) {
 	case "f":
 		bs := m.s.dayBlocks(m.c)
 		if nextIdx >= 0 && nextIdx < len(bs) {
-			m.prompt = newBlockConfirm(confirmStartNext, "Start "+bs[nextIdx].Title+" early?", nextIdx)
+			m.prompt = newIdxConfirm(confirmStartNext, "Start "+bs[nextIdx].Title+" early?", nextIdx)
 		}
 	}
 	return m, nil
@@ -128,7 +128,7 @@ func (m model) updateQuiet(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m model) blockAction(key string, b resolvedBlock, idx int) (tea.Model, tea.Cmd) {
 	switch key {
 	case "f":
-		m.prompt = newBlockConfirm(confirmBlockFinish, "Finish "+b.Title+" early?", idx)
+		m.prompt = newIdxConfirm(confirmBlockFinish, "Finish "+b.Title+" early?", idx)
 	case "e":
 		m.ext = &extendState{id: b.ID, step: extendStart}
 	}

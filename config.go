@@ -26,6 +26,12 @@ const (
 	minsPerDay     = 24 * 60
 )
 
+// the mode every config has, which cannot be renamed or deleted
+const (
+	defaultModeID   = "default"
+	defaultModeName = "DEFAULT"
+)
+
 type item struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -73,11 +79,79 @@ type block struct {
 	SourceConfig string     `json:"sourceConfig"`
 }
 
-type config struct {
-	Items    []item  `json:"items"`
-	Blocks   []block `json:"blocks"`
-	HelpFull bool    `json:"helpFull"`
+// an alternate configuration of the cycle. items belong to a mode; blocks
+// are global and shared by all of them.
+type mode struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Items []item `json:"items"`
 }
+
+type config struct {
+	// the pre-modes item list, drained into Modes[0] on load and never
+	// written again
+	Items      []item  `json:"items,omitempty"`
+	Modes      []mode  `json:"modes"`
+	ActiveMode string  `json:"activeMode"`
+	Blocks     []block `json:"blocks"`
+	HelpFull   bool    `json:"helpFull"`
+}
+
+// guarantees a DEFAULT at index 0 and a live mode that exists, folding any
+// legacy item list into DEFAULT
+func (c *config) ensureModes() {
+	if len(c.Modes) == 0 {
+		c.Modes = []mode{{ID: defaultModeID, Name: defaultModeName}}
+	}
+	c.Modes[0].ID, c.Modes[0].Name = defaultModeID, defaultModeName
+	if c.Items != nil {
+		c.Modes[0].Items = append(c.Modes[0].Items, c.Items...)
+		c.Items = nil
+	}
+	if c.modeIndex(c.ActiveMode) < 0 {
+		c.ActiveMode = defaultModeID
+	}
+}
+
+// index of the mode with this id; -1 when none has it
+func (c *config) modeIndex(id string) int {
+	for i, md := range c.Modes {
+		if md.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// index of the live mode; always in range once ensureModes has run
+func (c *config) activeIndex() int { return max(0, c.modeIndex(c.ActiveMode)) }
+
+// the live mode's items
+func (c *config) items() []item { return c.modeItems(c.activeIndex()) }
+
+func (c *config) modeItems(i int) []item {
+	if i < 0 || i >= len(c.Modes) {
+		return nil
+	}
+	return c.Modes[i].Items
+}
+
+func (c *config) setModeItems(i int, items []item) {
+	if i >= 0 && i < len(c.Modes) {
+		c.Modes[i].Items = items
+	}
+}
+
+// the mode after i, wrapping
+func (c *config) nextMode(i int) int {
+	if len(c.Modes) < 2 {
+		return 0
+	}
+	return (i + 1) % len(c.Modes)
+}
+
+// DEFAULT is fixed: only the modes after it can be renamed or deleted
+func (c *config) editableMode(i int) bool { return i > 0 && i < len(c.Modes) }
 
 // the order days are stored and shown in
 var weekOrder = []time.Weekday{
@@ -176,20 +250,12 @@ var configDirFn = func() string {
 
 func configPath() string { return filepath.Join(configDirFn(), "config.json") }
 
-// a missing or corrupt file yields an empty config rather than an error
-func loadConfig() *config {
-	c := &config{}
-	data, err := os.ReadFile(configPath())
-	if err != nil {
-		return c
-	}
-	if json.Unmarshal(data, c) != nil {
-		return &config{}
-	}
-	seen := map[string]bool{}
+// clamps a mode's items into range and gives each a unique id. seen is shared
+// across every mode and the blocks, because the day's state keys off ids.
+func repairItems(items []item, seen map[string]bool) ([]item, bool) {
 	repaired := false
-	valid := c.Items[:0]
-	for _, it := range c.Items {
+	valid := items[:0]
+	for _, it := range items {
 		if it.ID == "" || seen[it.ID] {
 			it.ID = newID()
 			repaired = true
@@ -225,7 +291,54 @@ func loadConfig() *config {
 		}
 		valid = append(valid, it)
 	}
-	c.Items = valid
+	return valid, repaired
+}
+
+// a missing or corrupt file yields an empty config rather than an error
+func loadConfig() *config {
+	c := &config{}
+	data, err := os.ReadFile(configPath())
+	if err != nil {
+		c.ensureModes()
+		return c
+	}
+	if json.Unmarshal(data, c) != nil {
+		c = &config{}
+		c.ensureModes()
+		return c
+	}
+	seen := map[string]bool{}
+	legacy := c.Items != nil
+	c.ensureModes()
+	repaired := legacy
+
+	modeIDs := map[string]bool{defaultModeID: true}
+	for i := range c.Modes {
+		md := &c.Modes[i]
+		if i > 0 {
+			if md.ID == "" || modeIDs[md.ID] {
+				md.ID = newID()
+				repaired = true
+			}
+			modeIDs[md.ID] = true
+			if name := truncWidth(strings.TrimSpace(md.Name), maxNameLen); name != md.Name {
+				md.Name = name
+				repaired = true
+			}
+			if md.Name == "" {
+				md.Name = fmt.Sprintf("Mode %d", i)
+				repaired = true
+			}
+		}
+		items, fixed := repairItems(md.Items, seen)
+		md.Items = items
+		repaired = repaired || fixed
+	}
+	// a live mode that the repair above renamed out from under us
+	if c.modeIndex(c.ActiveMode) < 0 {
+		c.ActiveMode = defaultModeID
+		repaired = true
+	}
 
 	blocks := c.Blocks[:0]
 	for _, b := range c.Blocks {
@@ -288,8 +401,10 @@ func (c *config) save() {
 	writeJSON(configPath(), c)
 }
 
+// both of these answer for the live mode only; a parked mode's items are
+// invisible to the running cycle
 func (c *config) indexOf(id string) int {
-	for i, it := range c.Items {
+	for i, it := range c.items() {
 		if it.ID == id {
 			return i
 		}
@@ -299,7 +414,7 @@ func (c *config) indexOf(id string) int {
 
 func (c *config) byID(id string) *item {
 	if i := c.indexOf(id); i >= 0 {
-		return &c.Items[i]
+		return &c.Modes[c.activeIndex()].Items[i]
 	}
 	return nil
 }

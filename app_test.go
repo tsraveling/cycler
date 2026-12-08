@@ -137,10 +137,10 @@ func TestFirstRunToCycler(t *testing.T) {
 	m = editField(m, fSrc)
 	m = typeText(m, "hello")
 	m = saveFormKeys(m)
-	if m.scr != scrConfig || len(m.c.Items) != 1 {
-		t.Fatalf("save failed: scr %d items %d", m.scr, len(m.c.Items))
+	if m.scr != scrConfig || len(m.c.items()) != 1 {
+		t.Fatalf("save failed: scr %d items %d", m.scr, len(m.c.items()))
 	}
-	it := m.c.Items[0]
+	it := m.c.items()[0]
 	if it.Name != "PHB" || it.Seconds != 90 || it.Source != srcStatic || it.SourceConfig != "hello" {
 		t.Fatalf("bad item %+v", it)
 	}
@@ -154,7 +154,7 @@ func TestFirstRunToCycler(t *testing.T) {
 
 	// persisted
 	m2 := newModel()
-	if len(m2.c.Items) != 1 || m2.scr != scrCycler {
+	if len(m2.c.items()) != 1 || m2.scr != scrCycler {
 		t.Fatalf("not persisted")
 	}
 }
@@ -184,17 +184,17 @@ func TestTimerRunsAndAdvances(t *testing.T) {
 		t.Fatal("done view should show next item")
 	}
 	m = send(m, " ")
-	if m.s.Current != m.c.Items[1].ID || m.s.Timer != timerGoing || len(m.s.Log) != 1 {
+	if m.s.Current != m.c.items()[1].ID || m.s.Timer != timerGoing || len(m.s.Log) != 1 {
 		t.Fatalf("advance failed: %+v", m.s)
 	}
-	if !m.s.doneThisCycle(m.c.Items[0].ID) {
+	if !m.s.doneThisCycle(m.c.items()[0].ID) {
 		t.Fatal("A should be checked this cycle")
 	}
 
 	// enter on done advances without a prompt, wrapping the cycle
 	m = runClock(m, 61)
 	m = send(m, "enter")
-	if m.prompt != nil || m.s.Current != m.c.Items[0].ID || len(m.s.CycleDone) != 0 {
+	if m.prompt != nil || m.s.Current != m.c.items()[0].ID || len(m.s.CycleDone) != 0 {
 		t.Fatalf("wrap failed: %+v", m.s)
 	}
 	if !m.s.Log[1].Last || m.s.Log[0].Last {
@@ -257,7 +257,7 @@ func TestPrompts(t *testing.T) {
 		t.Fatalf("finish view wrong:\n%s", v)
 	}
 	m = send(m, "x")
-	if m.scr != scrCycler || len(m.s.Log) != 0 || m.s.Current != m.c.Items[0].ID {
+	if m.scr != scrCycler || len(m.s.Log) != 0 || m.s.Current != m.c.items()[0].ID {
 		t.Fatal("finish should reset")
 	}
 }
@@ -334,7 +334,7 @@ func TestFormGating(t *testing.T) {
 		t.Fatal("n should stay in form")
 	}
 	m = send(m, "enter", "y")
-	if m.scr != scrConfig || m.c.Items[0].Seconds != 60 {
+	if m.scr != scrConfig || m.c.items()[0].Seconds != 60 {
 		t.Fatal("discard should leave item unchanged")
 	}
 
@@ -357,7 +357,7 @@ func TestFormGating(t *testing.T) {
 func TestConfigEdits(t *testing.T) {
 	setup(t)
 	m := withItems(t, "A", "B", "C")
-	a, b, c := m.c.Items[0].ID, m.c.Items[1].ID, m.c.Items[2].ID
+	a, b, c := m.c.items()[0].ID, m.c.items()[1].ID, m.c.items()[2].ID
 
 	// timer keeps running inside config
 	m = send(m, " ", "C")
@@ -367,7 +367,7 @@ func TestConfigEdits(t *testing.T) {
 	}
 
 	m = send(m, "J")
-	if m.c.Items[1].ID != a || m.sel != 1 {
+	if m.c.items()[1].ID != a || m.sel != 1 {
 		t.Fatal("J should move item down")
 	}
 	m = send(m, "esc")
@@ -387,7 +387,7 @@ func TestConfigEdits(t *testing.T) {
 
 	// B was moved above A without running, so it is the next open item
 	m = send(m, "d", "y")
-	if len(m.c.Items) != 2 || m.s.Current != b || m.s.Timer != timerIdle {
+	if len(m.c.items()) != 2 || m.s.Current != b || m.s.Timer != timerIdle {
 		t.Fatalf("deleting current should hand off to next open: %+v", m.s)
 	}
 	_ = c
@@ -397,9 +397,9 @@ func TestLayoutFits(t *testing.T) {
 	setup(t)
 	sizes := [][2]int{{34, 12}, {50, 16}, {80, 24}, {140, 45}}
 	m := withItems(t, "Photobucket", "Joojeh", "Secondary tasks with a long name")
-	m.c.Items[0].SourceConfig = strings.Repeat("a very long source value ", 20)
-	m.c.Items[1].TimesPerDay = 3
-	m.c.Items[2].ActiveDays = []int{int(time.Wednesday), int(time.Friday)}
+	m.c.items()[0].SourceConfig = strings.Repeat("a very long source value ", 20)
+	m.c.items()[1].TimesPerDay = 3
+	m.c.items()[2].ActiveDays = []int{int(time.Wednesday), int(time.Friday)}
 	m.refreshSources()
 
 	screens := map[string]model{}
@@ -415,6 +415,21 @@ func TestLayoutFits(t *testing.T) {
 	fr := m
 	fr.scr = scrFirstRun
 	screens["firstrun"] = fr
+
+	// a mode name at its full length, to prove the label never pushes a row
+	// past the panel
+	named := withModes(t, []string{"Photobucket", "Joojeh"}, []string{"Deep work item"})
+	named.c.Modes[1].Name = strings.Repeat("W", maxNameLen)
+	named = send(named, "M")
+	screens["modecycler"] = named
+	screens["modeconfig"] = send(named, "C")
+	screens["modeform"] = send(named, "C", "N")
+	screens["modecyclerhelp"] = send(named, "?")
+	screens["modeconfighelp"] = send(named, "C", "?")
+
+	bare := withModes(t, []string{"Photobucket"}, nil)
+	bare.c.Modes[1].Name = strings.Repeat("W", maxNameLen)
+	screens["modeemptyday"] = send(bare, "M")
 
 	for name, s := range screens {
 		for _, sz := range sizes {
@@ -439,7 +454,7 @@ func TestLayoutFits(t *testing.T) {
 func TestReorderKeepsProgress(t *testing.T) {
 	setup(t)
 	m := withItems(t, "A", "B", "C")
-	a, b, c := m.c.Items[0].ID, m.c.Items[1].ID, m.c.Items[2].ID
+	a, b, c := m.c.items()[0].ID, m.c.items()[1].ID, m.c.items()[2].ID
 
 	// A done, then moved last: still done, C runs next, C closes the cycle
 	m = send(m, "enter", "y", "C", "k", "J", "J", "esc")
@@ -460,10 +475,10 @@ func TestReorderKeepsProgress(t *testing.T) {
 func TestReorderOpenAboveCurrent(t *testing.T) {
 	setup(t)
 	m := withItems(t, "A", "B", "C")
-	b, c := m.c.Items[1].ID, m.c.Items[2].ID
+	b, c := m.c.items()[1].ID, m.c.items()[2].ID
 
 	m = send(m, "enter", "y", "C", "j", "K", "esc")
-	if m.c.Items[1].ID != c || m.s.Current != b {
+	if m.c.items()[1].ID != c || m.s.Current != b {
 		t.Fatalf("setup: %+v", m.s)
 	}
 	m = send(m, "enter", "y")
@@ -479,9 +494,9 @@ func TestReorderOpenAboveCurrent(t *testing.T) {
 func TestSourcesMsg(t *testing.T) {
 	setup(t)
 	m := withItems(t, "A")
-	id := m.c.Items[0].ID
+	id := m.c.items()[0].ID
 	stale := m.sourcesCmd()
-	m.c.Items[0].SourceConfig = "fresh"
+	m.c.items()[0].SourceConfig = "fresh"
 	fresh := m.sourcesCmd()
 
 	next, _ := m.Update(fresh())
@@ -503,9 +518,9 @@ func TestLoadConfigRepairsIDs(t *testing.T) {
 	c1 := loadConfig()
 	c2 := loadConfig()
 	ids := map[string]bool{}
-	for i, it := range c1.Items {
-		if it.ID == "" || ids[it.ID] || c2.Items[i].ID != it.ID {
-			t.Fatalf("ids not repaired and persisted: %+v / %+v", c1.Items, c2.Items)
+	for i, it := range c1.items() {
+		if it.ID == "" || ids[it.ID] || c2.items()[i].ID != it.ID {
+			t.Fatalf("ids not repaired and persisted: %+v / %+v", c1.items(), c2.items())
 		}
 		ids[it.ID] = true
 	}
@@ -533,18 +548,18 @@ func TestLegacyConfigGetsEveryDay(t *testing.T) {
 	writeJSON(configPath(), &config{Items: []item{
 		{ID: "a", Name: "A", Seconds: 60, Source: srcStatic},
 	}})
-	if got := loadConfig().Items[0].daysLabel(); got != "Every day" {
+	if got := loadConfig().items()[0].daysLabel(); got != "Every day" {
 		t.Fatalf("missing days should mean every day, got %q", got)
 	}
 	// the repair is written back, so the next load sees it explicitly
-	if got := loadConfig().Items[0].ActiveDays; len(got) != 7 {
+	if got := loadConfig().items()[0].ActiveDays; len(got) != 7 {
 		t.Fatalf("repair not persisted: %v", got)
 	}
 
 	writeJSON(configPath(), &config{Items: []item{
 		{ID: "a", Name: "A", Seconds: 60, Source: srcStatic, ActiveDays: []int{}},
 	}})
-	if got := loadConfig().Items[0].daysLabel(); got != "Never" {
+	if got := loadConfig().items()[0].daysLabel(); got != "Never" {
 		t.Fatalf("an explicit empty list means never, got %q", got)
 	}
 }
@@ -570,7 +585,7 @@ func TestDaysLabel(t *testing.T) {
 func TestDailyLimitExhausts(t *testing.T) {
 	setup(t)
 	m := withSched(t, item{Name: "A", TimesPerDay: 1}, item{Name: "B"})
-	a, b := m.c.Items[0].ID, m.c.Items[1].ID
+	a, b := m.c.items()[0].ID, m.c.items()[1].ID
 
 	m = send(m, "enter", "y")
 	if m.s.Current != b {
@@ -588,7 +603,7 @@ func TestDailyLimitExhausts(t *testing.T) {
 	}
 
 	// raising the limit puts it straight back in the cycle
-	m.c.Items[0].TimesPerDay = 2
+	m.c.items()[0].TimesPerDay = 2
 	if !m.s.eligible(*m.c.byID(a)) {
 		t.Fatal("a raised limit should re-admit the item")
 	}
@@ -597,7 +612,7 @@ func TestDailyLimitExhausts(t *testing.T) {
 func TestSkipCountsAgainstLimit(t *testing.T) {
 	setup(t)
 	m := withSched(t, item{Name: "A", TimesPerDay: 1}, item{Name: "B"})
-	a := m.c.Items[0].ID
+	a := m.c.items()[0].ID
 
 	m = send(m, "s", "y")
 	if m.s.countToday(a) != 1 || m.s.eligible(*m.c.byID(a)) {
@@ -628,7 +643,7 @@ func TestWeekdayGatingUsesLogicalDay(t *testing.T) {
 func TestNeverItemNeverRuns(t *testing.T) {
 	setup(t)
 	m := withSched(t, item{Name: "A", ActiveDays: []int{}}, item{Name: "B"})
-	b := m.c.Items[1].ID
+	b := m.c.items()[1].ID
 	if m.s.Current != b {
 		t.Fatal("a Never item should not become current")
 	}
@@ -687,7 +702,7 @@ func TestLastRunHasNoNext(t *testing.T) {
 func TestPassReturnsNextCycle(t *testing.T) {
 	setup(t)
 	m := withSched(t, item{Name: "A", TimesPerDay: 2}, item{Name: "B"})
-	a, b := m.c.Items[0].ID, m.c.Items[1].ID
+	a, b := m.c.items()[0].ID, m.c.items()[1].ID
 
 	m = send(m, "p", "y")
 	if m.s.Current != b || len(m.s.Log) != 0 || !m.s.passedThisCycle(a) {
@@ -719,7 +734,7 @@ func TestPassReturnsNextCycle(t *testing.T) {
 func TestPassOnSoleItemResets(t *testing.T) {
 	setup(t)
 	m := withSched(t, item{Name: "A", TimesPerDay: 1})
-	a := m.c.Items[0].ID
+	a := m.c.items()[0].ID
 	m = send(m, " ")
 	m = runClock(m, 10)
 
@@ -735,7 +750,7 @@ func TestPassOnSoleItemResets(t *testing.T) {
 func TestPassClosingCycleMarksLast(t *testing.T) {
 	setup(t)
 	m := withSched(t, item{Name: "A"}, item{Name: "B", TimesPerDay: 1})
-	a := m.c.Items[0].ID
+	a := m.c.items()[0].ID
 
 	m = send(m, "enter", "y")
 	m = send(m, "p", "y")
@@ -750,7 +765,7 @@ func TestPassClosingCycleMarksLast(t *testing.T) {
 func TestEditToNeverHandsOff(t *testing.T) {
 	setup(t)
 	m := withSched(t, item{Name: "A"}, item{Name: "B"})
-	b := m.c.Items[1].ID
+	b := m.c.items()[1].ID
 
 	// open A, walk to the day cells, switch all seven off, save
 	m = send(m, "C", "e")
@@ -761,8 +776,8 @@ func TestEditToNeverHandsOff(t *testing.T) {
 	}
 	m = saveFormKeys(m)
 
-	if m.scr != scrConfig || m.c.Items[0].daysLabel() != "Never" {
-		t.Fatalf("days not saved: %+v", m.c.Items[0])
+	if m.scr != scrConfig || m.c.items()[0].daysLabel() != "Never" {
+		t.Fatalf("days not saved: %+v", m.c.items()[0])
 	}
 	if m.s.Current != b {
 		t.Fatalf("scheduling the current item out should hand off: %+v", m.s)
@@ -800,10 +815,10 @@ func TestFormPresetsAndLimit(t *testing.T) {
 	}
 
 	m = saveFormKeys(m)
-	if it := m.c.Items[0]; it.TimesPerDay != 9 || it.daysLabel() != "Mo Tu We Th Fr Sa" {
+	if it := m.c.items()[0]; it.TimesPerDay != 9 || it.daysLabel() != "Mo Tu We Th Fr Sa" {
 		t.Fatalf("saved item: %+v", it)
 	}
-	if m.c.Items[0].limitLabel() != "9" {
+	if m.c.items()[0].limitLabel() != "9" {
 		t.Fatal("limit label")
 	}
 }
@@ -816,7 +831,7 @@ func TestZeroLimitSavesAsNoLimit(t *testing.T) {
 	m = send(m, "backspace")
 	m = typeText(m, "0")
 	m = saveFormKeys(m)
-	if it := m.c.Items[0]; it.TimesPerDay != 0 || it.limitLabel() != "no limit" {
+	if it := m.c.items()[0]; it.TimesPerDay != 0 || it.limitLabel() != "no limit" {
 		t.Fatalf("0 should clear the limit: %+v", it)
 	}
 }
@@ -868,7 +883,7 @@ func TestUnreadableDaysFallBackToEveryDay(t *testing.T) {
 	writeJSON(configPath(), &config{Items: []item{
 		{ID: "a", Name: "A", Seconds: 60, Source: srcStatic, ActiveDays: []int{7, 99}},
 	}})
-	if got := loadConfig().Items[0].daysLabel(); got != "Every day" {
+	if got := loadConfig().items()[0].daysLabel(); got != "Every day" {
 		t.Fatalf("a day list nothing survives should not silently mean never, got %q", got)
 	}
 }
@@ -910,13 +925,13 @@ func TestStartLoopHiddenUntilItsCycle(t *testing.T) {
 func TestStartLoopOpensAfterLimitExhausts(t *testing.T) {
 	setup(t)
 	m := withSched(t, item{Name: "A", TimesPerDay: 1}, item{Name: "D", StartLoop: 1})
-	d := m.c.Items[1].ID
+	d := m.c.items()[1].ID
 
 	m = runClock(send(m, " "), 60)
 	if m.s.Timer != timerDone {
 		t.Fatalf("timer should finish: %+v", m.s)
 	}
-	if up := m.s.upcoming(m.c); up < 0 || m.c.Items[up].ID != d {
+	if up := m.s.upcoming(m.c); up < 0 || m.c.items()[up].ID != d {
 		t.Fatalf("D is next, in the cycle it opens in: %d", up)
 	}
 	m = send(m, "enter")
@@ -928,15 +943,15 @@ func TestStartLoopOpensAfterLimitExhausts(t *testing.T) {
 func TestRaisingStartLoopHandsOff(t *testing.T) {
 	setup(t)
 	m := withSched(t, item{Name: "A"}, item{Name: "B"})
-	b := m.c.Items[1].ID
+	b := m.c.items()[1].ID
 
 	m = send(m, "C", "e")
 	m = editField(m, fStartLoop)
 	m = typeText(m, "1")
 	m = saveFormKeys(m)
 	m = send(m, "esc")
-	if m.c.Items[0].StartLoop != 1 {
-		t.Fatalf("start loop should save: %+v", m.c.Items[0])
+	if m.c.items()[0].StartLoop != 1 {
+		t.Fatalf("start loop should save: %+v", m.c.items()[0])
 	}
 	if m.s.Current != b {
 		t.Fatalf("an item deferred past this loop should hand off: %+v", m.s)
@@ -953,8 +968,8 @@ func TestZeroStartLoopIsNotAnEdit(t *testing.T) {
 		t.Fatal("a typed 0 matches the default")
 	}
 	m = saveFormKeys(m)
-	if m.c.Items[0].StartLoop != 0 {
-		t.Fatalf("0 should stay 0: %+v", m.c.Items[0])
+	if m.c.items()[0].StartLoop != 0 {
+		t.Fatalf("0 should stay 0: %+v", m.c.items()[0])
 	}
 }
 
@@ -966,7 +981,7 @@ func TestLoadConfigClampsStartLoop(t *testing.T) {
 	}}
 	c.save()
 	got := loadConfig()
-	if got.Items[0].StartLoop != 0 || got.Items[1].StartLoop != maxStartLoop {
-		t.Fatalf("start loop should clamp: %+v", got.Items)
+	if got.items()[0].StartLoop != 0 || got.items()[1].StartLoop != maxStartLoop {
+		t.Fatalf("start loop should clamp: %+v", got.items())
 	}
 }
