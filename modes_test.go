@@ -154,7 +154,7 @@ func TestModeSwitchResetsCycleAndMarksLog(t *testing.T) {
 	}
 
 	m = send(m, "M")
-	if len(m.s.CycleDone) != 0 || len(m.s.Passed) != 0 {
+	if len(m.s.CycleDone) != 0 || len(m.s.Passed) != 0 || m.s.Cycle != 0 {
 		t.Fatalf("cycle position should clear: %+v", m.s)
 	}
 	if len(m.s.Log) != 2 || !m.s.Log[1].Break {
@@ -174,6 +174,30 @@ func TestModeSwitchResetsCycleAndMarksLog(t *testing.T) {
 	}
 	if done, skipped := m.s.counts(); done != 1 || skipped != 0 {
 		t.Fatalf("a break must not be counted: %d done, %d skipped", done, skipped)
+	}
+}
+
+func TestModeSwitchResetsTheLoopCounter(t *testing.T) {
+	setup(t)
+	m := withModes(t, []string{"A"}, []string{"X", "Late"})
+	m.c.Modes[1].Items[1].StartLoop = 2
+	m.c.save()
+
+	// DEFAULT holds one item, so each completion closes a loop
+	m = send(m, "enter", "y", "enter", "y")
+	if m.s.Cycle != 2 {
+		t.Fatalf("expected two closed loops: %d", m.s.Cycle)
+	}
+
+	m = send(m, "M")
+	if m.s.Cycle != 0 {
+		t.Fatalf("a new mode should start on its first loop: %d", m.s.Cycle)
+	}
+	if late := m.c.items()[1]; m.s.eligible(late) {
+		t.Fatalf("a start loop must not inherit the loops of the mode you left")
+	}
+	if m.s.Current != m.c.items()[0].ID {
+		t.Fatalf("should land on the first open item: %+v", m.s)
 	}
 }
 
@@ -260,6 +284,48 @@ func TestConfigModeCreateRenameDelete(t *testing.T) {
 	m = send(m, "D", "y")
 	if len(m.c.Modes) != 1 || m.modeSel != 0 || m.sel != 0 {
 		t.Fatalf("delete failed: %d modes, cursor %d/%d", len(m.c.Modes), m.modeSel, m.sel)
+	}
+}
+
+// TestLayoutFits only forbids overflow, so it passes just as happily when a
+// keymap silently collapses to `? help`. this asserts the mode keys are really
+// drawn at a normal terminal size, and so fails loudly if a later entry pushes
+// the wrap past maxHelpLines.
+func TestModeKeysReachTheHelpline(t *testing.T) {
+	setup(t)
+	m := withModes(t, []string{"Photobucket", "Joojeh"}, []string{"Deep work"})
+	m.w, m.h = 80, 24
+	m.c.HelpFull = true
+
+	if v := m.View(); !strings.Contains(v, "M mode") {
+		t.Fatalf("the cycler keymap should carry the mode key:\n%s", v)
+	}
+	v := send(m, "C").View()
+	for _, want := range []string{"M mode", "N new mode", "E rename", "D del mode"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("the config keymap should carry %q:\n%s", want, v)
+		}
+	}
+}
+
+func TestDeletePromptShowsOnAnEmptyMode(t *testing.T) {
+	setup(t)
+	m := withModes(t, []string{"A"}, nil)
+	m.w, m.h = 80, 24
+	m = send(m, "C", "M")
+	if len(m.selItems()) != 0 {
+		t.Fatalf("the cursor should be on the empty mode")
+	}
+	m = send(m, "D")
+	if m.prompt == nil {
+		t.Fatalf("D should prompt on an empty mode")
+	}
+	if v := m.View(); !strings.Contains(v, "Delete mode?") {
+		t.Fatalf("the prompt must reach the screen, not just the model:\n%s", v)
+	}
+	m = send(m, "y")
+	if len(m.c.Modes) != 1 {
+		t.Fatalf("the empty mode should be gone: %+v", m.c.Modes)
 	}
 }
 

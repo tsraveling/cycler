@@ -224,6 +224,15 @@ func (s *dayState) closeCycle() {
 	s.Cycle++
 }
 
+// starts a mode from scratch: no cycle position, and no loops run yet, so a
+// start loop gates against the mode you are in rather than the one you left
+func (s *dayState) enterMode(c *config) {
+	s.CycleDone = nil
+	s.Passed = nil
+	s.Cycle = 0
+	s.setCurrent(c, s.firstEligible(c))
+}
+
 // marks a mode switch in the day's log. the separator stands in for the large
 // dot the interrupted cycle will never get. a switch that follows nothing, or
 // another switch, adds none.

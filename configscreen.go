@@ -154,15 +154,22 @@ func (m model) configView() string {
 	}
 	head = append(head, "")
 
-	if len(m.selItems()) == 0 {
-		body := []string{center(grayStyle.Render("No items yet."), cw)}
-		empty := m.withModeKeys(configEmptyHelp, len(configEmptyHelp)-1)
-		return renderPanel(stackContent(head, body, fixedHelp(empty, cw), ch), w, h, orange)
+	// the helpline is settled before the empty list takes its early exit,
+	// because a mode can be deleted from an empty list and its prompt has to
+	// reach the screen either way
+	empty := len(m.selItems()) == 0
+	var help []string
+	if empty {
+		help = fixedHelp(m.withModeKeys(configEmptyHelp, len(configEmptyHelp)-1), cw)
+	} else {
+		help = toggledHelp(m.withModeKeys(configHelp, 6), m.c.HelpFull, cw)
 	}
-
-	help := toggledHelp(m.withModeKeys(configHelp, 6), m.c.HelpFull, cw)
 	if m.prompt != nil {
 		help = []string{promptStyle.Render(m.prompt.prompt)}
+	}
+	if empty {
+		body := []string{center(grayStyle.Render("No items yet."), cw)}
+		return renderPanel(stackContent(head, body, help, ch), w, h, orange)
 	}
 
 	rows := max(1, ch-len(head)-1-len(help)-1)

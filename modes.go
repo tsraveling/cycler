@@ -51,7 +51,8 @@ func (m model) modeSwitchNeedsPrompt() bool {
 }
 
 // makes mode idx live and enters its start state. the cycle position of the
-// mode being left is not kept: coming back lands on its first item again.
+// mode being left is not kept: coming back lands on its first item again, on
+// its first loop.
 func (m *model) switchMode(idx int) tea.Cmd {
 	if idx < 0 || idx >= len(m.c.Modes) || idx == m.c.activeIndex() {
 		return nil
@@ -62,9 +63,7 @@ func (m *model) switchMode(idx int) tea.Cmd {
 	m.s.logModeBreak()
 	m.c.ActiveMode = m.c.Modes[idx].ID
 	m.c.save()
-	m.s.CycleDone = nil
-	m.s.Passed = nil
-	m.s.setCurrent(m.c, m.s.firstEligible(m.c))
+	m.s.enterMode(m.c)
 	m.carry = 0
 	m.s.save()
 	m.checkPhase()
@@ -91,9 +90,7 @@ func (m *model) deleteMode(idx int) tea.Cmd {
 	m.c.Modes = append(m.c.Modes[:idx], m.c.Modes[idx+1:]...)
 	if wasLive {
 		m.c.ActiveMode = defaultModeID
-		m.s.CycleDone = nil
-		m.s.Passed = nil
-		m.s.setCurrent(m.c, m.s.firstEligible(m.c))
+		m.s.enterMode(m.c)
 		m.carry = 0
 	}
 	m.c.save()

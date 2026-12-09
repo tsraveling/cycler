@@ -424,8 +424,14 @@ func TestLayoutFits(t *testing.T) {
 	screens["modecycler"] = named
 	screens["modeconfig"] = send(named, "C")
 	screens["modeform"] = send(named, "C", "N")
-	screens["modecyclerhelp"] = send(named, "?")
-	screens["modeconfighelp"] = send(named, "C", "?")
+	// its own config, because every copy of a model shares the one pointer and
+	// a second `?` would toggle the first one back off
+	helped := withModes(t, []string{"Photobucket", "Joojeh"}, []string{"Deep work item"})
+	helped.c.Modes[1].Name = strings.Repeat("W", maxNameLen)
+	helped.c.HelpFull = true
+	helped = send(helped, "M")
+	screens["modecyclerhelp"] = helped
+	screens["modeconfighelp"] = send(helped, "C")
 
 	bare := withModes(t, []string{"Photobucket"}, nil)
 	bare.c.Modes[1].Name = strings.Repeat("W", maxNameLen)

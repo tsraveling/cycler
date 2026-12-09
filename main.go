@@ -95,9 +95,10 @@ modes:
   beside it. blocks are global and shared by every mode.
 
   M on the cycler switches the live mode, wrapping. the switch cancels
-  the running timer, starts the new mode at its first item, and marks
-  the day's counter with a separator. the cycle position of the mode
-  you left is not kept.
+  the running timer, starts the new mode at its first item on its first
+  loop, and marks the day's counter with a separator. the cycle
+  position of the mode you left is not kept, so a start loop counts
+  loops run in that mode, not loops run today.
 
   in configure, M only moves which mode you are editing. the live mode
   changes from the cycler screen, never from here.
