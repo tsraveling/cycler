@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.3.0 - 2026-12-09
+#### Features
+- adds cycler modes - (c10ee01) - Tim Raveling
+#### Bug Fixes
+- cycler mode fixes - (ef23dcd) - Tim Raveling
+
+- - -
+
 ## v0.2.6 - 2026-11-27
 #### Bug Fixes
 - added loop starts - (6008bb2) - Tim Raveling
