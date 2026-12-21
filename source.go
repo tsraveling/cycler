@@ -61,6 +61,8 @@ type sourceResult struct {
 	sub string
 	// the sub line is a warning, not a status
 	subWarn bool
+	// the parsed checklist, for a markdown source only
+	tree *mdTree
 }
 
 func (r sourceResult) style() lipgloss.Style {
@@ -130,7 +132,11 @@ func readSource(t sourceType, cfg string) sourceResult {
 	body := string(data)
 	switch t {
 	case srcMarkdown:
-		return parseMarkdownTodo(body)
+		r := parseMarkdownTodo(body)
+		if r.tree != nil {
+			r.tree.path = path
+		}
+		return r
 	case srcDrawdeck:
 		return parseDrawdeck(body)
 	case srcDispositio:
@@ -219,6 +225,7 @@ func childStatus(lines []string, start, parentIndent int) (string, bool) {
 // @region source:parse -- THE THREE FILE FORMATS
 
 func parseMarkdownTodo(body string) sourceResult {
+	tree := parseTree(body)
 	lines := strings.Split(body, "\n")
 	inFence := false
 	for i, line := range lines {
@@ -237,9 +244,11 @@ func parseMarkdownTodo(body string) sourceResult {
 		if has && sub == "" {
 			sub = reviewStatus
 		}
-		return sourceResult{text: label, kind: srcOK, sub: sub}
+		return sourceResult{text: label, kind: srcOK, sub: sub, tree: tree}
 	}
-	return empty("No unchecked items.")
+	r := empty("No unchecked items.")
+	r.tree = tree
+	return r
 }
 
 // reads `current` from YAML-ish front matter, then the card's own notes

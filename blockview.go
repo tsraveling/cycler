@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -137,7 +138,7 @@ func fmtRemaining(secs int) (string, lipgloss.Style) {
 // because a prompt or an open control has to be on screen before the clock art
 // does — a keypress is about to answer it. the art is what yields on a short
 // panel, then the start/end row, then the spacer.
-func (m model) clockView(title string, color lipgloss.TerminalColor, start, end int, showBounds, showRemain bool, status func(int) []string, help []string) string {
+func (m model) clockView(title string, color lipgloss.TerminalColor, start, end int, showBounds, showRemain bool, status func(int) []string, capRows int, help []string) string {
 	w, h := m.w, m.h
 	cw, ch := contentWidth(w), contentHeight(h)
 
@@ -166,7 +167,16 @@ func (m model) clockView(title string, color lipgloss.TerminalColor, start, end 
 
 	// the status is sized first and then never dropped: the ladder below sheds
 	// the art around it, rather than shedding the thing a keypress will answer
-	budget := max(0, min(srcMainRows+srcSubRows, region-2))
+	// a status taller than a plain source line is sized against the full
+	// layout, so it fills the space under the clock instead of shedding it
+	if capRows > srcMainRows+srcSubRows {
+		fixed := len(art) + 3
+		if boundsRow != "" {
+			fixed++
+		}
+		capRows = min(capRows, max(0, region-fixed))
+	}
+	budget := max(0, min(capRows, region-2))
 	if budget == 0 && (m.ext != nil || m.prompt != nil) {
 		budget = 1
 	}
@@ -245,7 +255,10 @@ func sourceRows(l statusLine, cw, w, maxRows int) []string {
 
 func (m model) standardBlockView(b resolvedBlock) string {
 	cw := contentWidth(m.w)
-	help := toggledHelp(blockHelp, m.c.HelpFull, cw)
+	help := toggledHelp(m.blockKeys(), m.c.HelpFull, cw)
+	if m.tp != nil {
+		help = taskConfirmHelp(cw)
+	}
 
 	status := func(rows int) []string {
 		switch {
@@ -254,10 +267,16 @@ func (m model) standardBlockView(b resolvedBlock) string {
 		case m.prompt != nil:
 			return []string{promptRow(m.prompt, cw)}
 		default:
-			return sourceRows(m.src[b.ID].line(), cw, m.w, rows)
+			return m.statusRows(b.ID, cw, m.w, rows)
 		}
 	}
-	return m.clockView(b.Title, b.colorOf(), b.start, b.end, true, true, status, help)
+	return m.clockView(b.Title, b.colorOf(), b.start, b.end, true, true, status, m.statusCap(b.ID), help)
+}
+
+// the block keymap, with the task entries spliced in against a markdown source
+func (m model) blockKeys() []string {
+	keys := slices.Clone(blockHelp)
+	return slices.Insert(keys, len(keys)-3, m.taskKeyHelp()...)
 }
 
 // a stretch with no block in it. a bounded gap knows when it ends; a day with
@@ -275,7 +294,7 @@ func (m model) freeTimeView(start, end int, bounded bool) string {
 		}
 		return []string{promptRow(m.prompt, cw)}
 	}
-	return m.clockView("FREE TIME", gray, start, end, bounded, false, status, help)
+	return m.clockView("FREE TIME", gray, start, end, bounded, false, status, srcMainRows+srcSubRows, help)
 }
 
 func (m model) sleepView(first resolvedBlock) string {

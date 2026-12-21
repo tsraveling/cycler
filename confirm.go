@@ -17,6 +17,7 @@ const (
 	confirmStartNext
 	confirmModeSwitch
 	confirmModeDelete
+	confirmCompleteSubs
 )
 
 type confirmResult int

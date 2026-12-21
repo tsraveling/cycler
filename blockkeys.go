@@ -9,15 +9,22 @@ import (
 // the main screen. with no blocks configured the app is the cycler it was
 // before blocks existed.
 func (m model) updateMain(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.blocksOff() {
-		return m.updateCycler(msg)
+	// the task confirm is modal: a keypress is already an answer to it
+	if m.tp != nil {
+		return m.answerTaskConfirm(msg)
 	}
 	// the control cannot outlive the block it was opened on
-	if m.ext != nil {
+	if m.ext != nil && !m.blocksOff() {
 		if m.extendLive() {
 			return m.updateExtend(msg)
 		}
 		m.ext = nil
+	}
+	if mm, cmd, took := m.taskKeys(msg); took {
+		return mm, cmd
+	}
+	if m.blocksOff() {
+		return m.updateCycler(msg)
 	}
 	// routed by what the prompt is, not by where the clock has since moved: a
 	// cycler prompt answered after its block ended must still be answered

@@ -19,6 +19,8 @@ var (
 	lightGray = lipgloss.Color("#A8A8A8")
 	white     = lipgloss.Color("#FFFFFF")
 	text      = lipgloss.Color("#DADADA")
+	teal      = lipgloss.Color("#449dab")
+	brown     = lipgloss.Color("#A1662F")
 )
 
 // block palette, from the Tokyo Night ANSI set. its black and white are left
@@ -74,6 +76,31 @@ var (
 	boldStyle      = lipgloss.NewStyle().Foreground(text).Bold(true)
 	promptStyle    = lipgloss.NewStyle().Foreground(white).Bold(true)
 )
+
+// the task tree. a complete item recedes, the current one leads, and the open
+// parents above it stay lit so the path down to it is readable.
+var (
+	taskDoneStyle  = grayStyle.Italic(true)
+	taskOpenStyle  = lipgloss.NewStyle().Foreground(white)
+	taskChainStyle = lipgloss.NewStyle().Foreground(yellow)
+	taskCurStyle   = lipgloss.NewStyle().Foreground(yellow).Bold(true)
+)
+
+// heading colors on the task screen, by depth. anything deeper reads as body
+// text, which is what a h5 mostly is.
+func headingStyle(level int) lipgloss.Style {
+	switch level {
+	case 1:
+		return lipgloss.NewStyle().Foreground(yellow).Bold(true)
+	case 2:
+		return lipgloss.NewStyle().Foreground(orange).Bold(true)
+	case 3:
+		return lipgloss.NewStyle().Foreground(teal)
+	case 4:
+		return lipgloss.NewStyle().Foreground(brown)
+	}
+	return grayStyle
+}
 
 // panel chrome consumed by the border and the left/right padding
 const (

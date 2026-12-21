@@ -18,6 +18,7 @@ const (
 	scrConfig
 	scrForm
 	scrFinish
+	scrTasks
 )
 
 const (
@@ -26,6 +27,8 @@ const (
 	sleepGap  = 5 * time.Second
 	saveEvery = 10 * time.Second
 	pollEvery = 3 * time.Second
+	// how long a write error stays on screen
+	flashFor = 3 * time.Second
 )
 
 type tickMsg time.Time
@@ -47,6 +50,12 @@ type model struct {
 
 	w, h   int
 	prompt *confirm
+
+	// the item awaiting a `t` confirmation, the open task screen, and a
+	// transient write error
+	tp *taskPending
+	ts *taskScreen
+	fl *flashNote
 
 	lastTick time.Time
 	lastSave time.Time
@@ -233,6 +242,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateConfig(msg)
 		case scrForm:
 			return m.updateForm(msg)
+		case scrTasks:
+			return m.updateTasks(msg)
 		case scrFinish:
 			m.scr = m.homeScreen()
 			return m, nil
@@ -250,6 +261,10 @@ func (m *model) tick(now time.Time) tea.Cmd {
 	delta := max(0, now.Sub(m.lastTick))
 	m.lastTick = now
 	m.blink = !m.blink
+
+	if m.fl != nil && now.Sub(m.fl.at) >= flashFor {
+		m.fl = nil
+	}
 
 	// a sleep leaves every clock-driven conclusion stale: the timer freezes,
 	// and the phase watcher starts over rather than announcing a boundary
@@ -305,7 +320,7 @@ func (m *model) tick(now time.Time) tea.Cmd {
 // midnight, so holding off would leave s.Date on yesterday while every block
 // decision resolves against today's wall clock.
 func (m *model) checkRollover(now time.Time) {
-	if m.scr != scrCycler || m.prompt != nil {
+	if m.scr != scrCycler || m.prompt != nil || m.tp != nil {
 		return
 	}
 	today := logicalDate(now)
@@ -315,6 +330,7 @@ func (m *model) checkRollover(now time.Time) {
 	m.s = freshState(today, m.c)
 	m.carry = 0
 	m.ext = nil
+	m.tp = nil
 	m.s.save()
 	m.rebase()
 }
@@ -363,6 +379,8 @@ func (m model) View() string {
 		return m.formView()
 	case scrFinish:
 		return m.finishView()
+	case scrTasks:
+		return m.taskScreenView()
 	}
 	return m.mainView()
 }

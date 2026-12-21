@@ -216,6 +216,9 @@ func (m model) cyclerView() string {
 	cw, ch := contentWidth(w), contentHeight(h)
 
 	help := toggledHelp(m.cyclerKeys(), m.c.HelpFull, cw)
+	if m.tp != nil {
+		help = taskConfirmHelp(cw)
+	}
 	head := append(m.cyclerHead(cw), m.renderCounter(cw))
 
 	region := blockRows(len(head), len(help), ch)
@@ -223,13 +226,19 @@ func (m model) cyclerView() string {
 
 	// an open prompt or extend control has to be on screen before the timer
 	// art does, because a keypress is about to answer it
-	mandatory := m.ext != nil || m.prompt != nil
+	mandatory := m.ext != nil || m.prompt != nil || m.tp != nil
 	status := func(rows int) []string {
 		if rows < 1 {
 			return nil
 		}
 		if m.ext != nil {
 			return m.extendRows(cw, rows)
+		}
+		if out := m.flashRows(cw, rows); out != nil {
+			return out
+		}
+		if m.prompt == nil && m.s.Held == "" && m.s.Timer != timerDone {
+			return m.statusRows(m.s.Current, cw, w, rows)
 		}
 		return sourceRows(m.sourceLine(), cw, w, rows)
 	}
@@ -265,7 +274,20 @@ func (m model) cyclerKeys() []string {
 	if len(m.c.Modes) > 1 {
 		keys = slices.Insert(keys, len(keys)-3, "M mode")
 	}
-	return keys
+	return slices.Insert(keys, len(keys)-3, m.taskKeyHelp()...)
+}
+
+// the task entries, offered only against a markdown source. `t` needs
+// something open to complete; `T` only needs a file.
+func (m model) taskKeyHelp() []string {
+	_, t, ok := m.taskSource()
+	if !ok {
+		return nil
+	}
+	if !t.hasOpen() {
+		return []string{"T tasks"}
+	}
+	return []string{"t complete", "T tasks"}
 }
 
 // the rows above the counter: the block trail when the day has one, then the
