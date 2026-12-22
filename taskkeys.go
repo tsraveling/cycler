@@ -114,11 +114,13 @@ func (m model) startTaskConfirm() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// y writes, every other key cancels
+// y or a second t writes, every other key cancels
 func (m model) answerTaskConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	tp := m.tp
 	m.tp = nil
-	if msg.String() != "y" {
+	switch msg.String() {
+	case "y", "t":
+	default:
 		return m, nil
 	}
 	m.reportWrite(editTaskFile(tp.path, tp.line, tp.label, func(t *mdTree, i int) { t.set(i, true) }))

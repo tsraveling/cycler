@@ -58,6 +58,19 @@ func TestTaskConfirmWritesTheCurrentItem(t *testing.T) {
 	}
 }
 
+func TestTaskConfirmSecondTConfirms(t *testing.T) {
+	setup(t)
+	m, path := withTaskFile(t, twoDeep)
+
+	m = send(m, "t", "t")
+	if m.tp != nil {
+		t.Error("the confirm should close")
+	}
+	if got := readFile(t, path); got != "- [ ] p\n  - [x] A\n  - [x] E\n" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestTaskConfirmCancels(t *testing.T) {
 	setup(t)
 	m, path := withTaskFile(t, twoDeep)

@@ -149,5 +149,5 @@ func (m model) statusCap(id string) int {
 
 // the helpline while a `t` confirmation is open
 func taskConfirmHelp(cw int) []string {
-	return []string{promptStyle.Render(truncWidth("y confirm   n cancel", cw))}
+	return []string{promptStyle.Render(truncWidth("y/t confirm   n cancel", cw))}
 }

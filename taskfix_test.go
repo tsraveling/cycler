@@ -279,7 +279,7 @@ func TestPendingConfirmOutranksTheFlash(t *testing.T) {
 	if !strings.Contains(out, boxPending+" E") {
 		t.Fatalf("the pending item is hidden behind the flash:\n%s", out)
 	}
-	if !strings.Contains(out, "y confirm") {
+	if !strings.Contains(out, "y/t confirm") {
 		t.Fatalf("the helpline is missing:\n%s", out)
 	}
 	if strings.Contains(out, "boom") {
@@ -297,7 +297,7 @@ func TestConfirmHelplineFollowsTheSource(t *testing.T) {
 	// the confirm belongs to another source now
 	m.tp.srcID = "some-other-source"
 	out := stripANSI(m.View())
-	if strings.Contains(out, "y confirm") {
+	if strings.Contains(out, "y/t confirm") {
 		t.Fatalf("the helpline asks for a confirm this screen does not draw:\n%s", out)
 	}
 	if !strings.Contains(out, boxOpen+" E") {
@@ -398,7 +398,7 @@ func TestConfirmDroppedWhenTheTreeReRoots(t *testing.T) {
 		t.Fatal("the confirm should have been dropped")
 	}
 	out := stripANSI(m.View())
-	if strings.Contains(out, "y confirm") {
+	if strings.Contains(out, "y/t confirm") {
 		t.Fatalf("the helpline still asks for an answer:\n%s", out)
 	}
 	if strings.Contains(out, boxPending) {
@@ -453,7 +453,7 @@ func TestForeignConfirmDoesNotTakeTheCyclerStatus(t *testing.T) {
 	if !strings.Contains(out, "boom") {
 		t.Errorf("the write error was displaced by a foreign confirm:\n%s", out)
 	}
-	if strings.Contains(out, "y confirm") {
+	if strings.Contains(out, "y/t confirm") {
 		t.Errorf("the helpline asks about a confirm this screen does not draw:\n%s", out)
 	}
 }
@@ -538,7 +538,7 @@ func TestPromptOutranksAPendingConfirmInBothPlaces(t *testing.T) {
 	if !strings.Contains(out, "Skip item? y/n") {
 		t.Fatalf("the prompt is not on screen:\n%s", out)
 	}
-	if strings.Contains(out, "y confirm") {
+	if strings.Contains(out, "y/t confirm") {
 		t.Fatalf("the helpline labels the other prompt:\n%s", out)
 	}
 }
