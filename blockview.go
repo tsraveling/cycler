@@ -138,7 +138,7 @@ func fmtRemaining(secs int) (string, lipgloss.Style) {
 // because a prompt or an open control has to be on screen before the clock art
 // does — a keypress is about to answer it. the art is what yields on a short
 // panel, then the start/end row, then the spacer.
-func (m model) clockView(title string, color lipgloss.TerminalColor, start, end int, showBounds, showRemain bool, status func(int) []string, capRows int, help []string) string {
+func (m model) clockView(title string, color lipgloss.TerminalColor, start, end int, showBounds, showRemain bool, status func(int) []string, capRows int, modal bool, help []string) string {
 	w, h := m.w, m.h
 	cw, ch := contentWidth(w), contentHeight(h)
 
@@ -177,7 +177,7 @@ func (m model) clockView(title string, color lipgloss.TerminalColor, start, end 
 		capRows = min(capRows, max(0, region-fixed))
 	}
 	budget := max(0, min(capRows, region-2))
-	if budget == 0 && (m.ext != nil || m.prompt != nil) {
+	if budget == 0 && (m.ext != nil || m.prompt != nil || modal) {
 		budget = 1
 	}
 	statusRows := status(budget)
@@ -256,7 +256,8 @@ func sourceRows(l statusLine, cw, w, maxRows int) []string {
 func (m model) standardBlockView(b resolvedBlock) string {
 	cw := contentWidth(m.w)
 	help := toggledHelp(m.blockKeys(), m.c.HelpFull, cw)
-	if m.tp != nil {
+	pending := m.prompt == nil && m.pendingLine(b.ID) >= 0
+	if pending {
 		help = taskConfirmHelp(cw)
 	}
 
@@ -270,7 +271,7 @@ func (m model) standardBlockView(b resolvedBlock) string {
 			return m.statusRows(b.ID, cw, m.w, rows)
 		}
 	}
-	return m.clockView(b.Title, b.colorOf(), b.start, b.end, true, true, status, m.statusCap(b.ID), help)
+	return m.clockView(b.Title, b.colorOf(), b.start, b.end, true, true, status, m.statusCap(b.ID), pending, help)
 }
 
 // the block keymap, with the task entries spliced in against a markdown source
@@ -294,7 +295,7 @@ func (m model) freeTimeView(start, end int, bounded bool) string {
 		}
 		return []string{promptRow(m.prompt, cw)}
 	}
-	return m.clockView("FREE TIME", gray, start, end, bounded, false, status, srcMainRows+srcSubRows, help)
+	return m.clockView("FREE TIME", gray, start, end, bounded, false, status, srcMainRows+srcSubRows, false, help)
 }
 
 func (m model) sleepView(first resolvedBlock) string {

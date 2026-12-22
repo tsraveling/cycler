@@ -67,6 +67,29 @@ func (m model) taskSource() (string, *mdTree, bool) {
 	return id, r.tree, true
 }
 
+// drops a confirm that nothing on screen still stands for: its source has left
+// the screen, or the file moved under it and the item it names is no longer the
+// current one. either way the `▣` would be absent while the helpline still asks
+// for an answer.
+func (m *model) dropStaleTaskConfirm() {
+	if m.tp == nil {
+		return
+	}
+	id, t, ok := m.taskSource()
+	if !ok || id != m.tp.srcID {
+		m.tp = nil
+		return
+	}
+	chain := t.chain()
+	if len(chain) == 0 {
+		m.tp = nil
+		return
+	}
+	if it := t.items[chain[len(chain)-1]]; it.line != m.tp.line || it.label != m.tp.label {
+		m.tp = nil
+	}
+}
+
 // the file line awaiting confirmation on this source, or -1
 func (m model) pendingLine(id string) int {
 	if m.tp == nil || m.tp.srcID != id {

@@ -14,13 +14,17 @@ var taskScreenHelp = []string{"j/k move", "space/enter toggle", "esc back", "q q
 // else is body text.
 func (ts *taskScreen) lineRows(ln, idx, cur int, onChain map[int]bool, col int) []string {
 	raw := ts.t.lines[ln]
+	// a deep item still keeps columns for its own text, so a narrow panel
+	// cannot push a row past the width renderPanel expects
+	fitIndent := func(n, width int) int { return min(n, max(0, width-taskMinText)) }
 	if idx >= 0 {
 		it := ts.t.items[idx]
 		g, st := taskStyleOf(it, idx == cur, onChain[idx], -1)
-		return wrapIndented(spaces(it.indent), g+" ", it.label, st, col)
+		w := col - taskSlack
+		return wrapIndented(spaces(fitIndent(it.indent, w)), g+" ", it.label, st, w)
 	}
 	body := strings.TrimLeft(raw, " \t")
-	ind := spaces(indentWidth(raw[:len(raw)-len(body)]))
+	ind := spaces(fitIndent(indentWidth(raw[:len(raw)-len(body)]), col))
 	if lvl := headingLevel(body); lvl > 0 {
 		return wrapIndented(ind, "", body, headingStyle(lvl), col)
 	}
@@ -29,7 +33,8 @@ func (ts *taskScreen) lineRows(ln, idx, cur int, onChain map[int]bool, col int) 
 
 // every file line as a display row, with the item each row belongs to
 func (ts *taskScreen) display(cw int) ([]string, []int) {
-	col := max(1, cw-taskGutter)
+	// the gutter arrow is ambiguous-width too, so it keeps a spare column
+	col := max(1, cw-taskGutter-taskSlack)
 	chain := ts.t.chain()
 	onChain := make(map[int]bool, len(chain))
 	for _, i := range chain {
@@ -109,8 +114,14 @@ func (m model) taskScreenView() string {
 // the status block for a source: the task tree when the source is a markdown
 // file with something open, otherwise the plain status line
 func (m model) statusRows(id string, cw, w, rows int) []string {
-	if out := m.flashRows(cw, rows); out != nil {
-		return out
+	// a pending confirm keeps the tree on screen: the item it asks about has to
+	// be visible before a keypress checks it off. the cycler applies the same
+	// rule before it gets here, because there the error also has to outrank the
+	// held and done lines, which this function never sees.
+	if m.pendingLine(id) < 0 {
+		if out := m.flashRows(cw, rows); out != nil {
+			return out
+		}
 	}
 	r := m.src[id]
 	if out := taskRows(r.tree, m.pendingLine(id), cw, rows); len(out) > 0 {

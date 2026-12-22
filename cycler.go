@@ -215,8 +215,12 @@ func (m model) cyclerView() string {
 	}
 	cw, ch := contentWidth(w), contentHeight(h)
 
+	// a confirm owned by another source is not this screen's to draw, label or
+	// make room for, and an open prompt outranks it either way
+	pending := m.prompt == nil && m.pendingLine(m.s.Current) >= 0
+
 	help := toggledHelp(m.cyclerKeys(), m.c.HelpFull, cw)
-	if m.tp != nil {
+	if pending {
 		help = taskConfirmHelp(cw)
 	}
 	head := append(m.cyclerHead(cw), m.renderCounter(cw))
@@ -226,7 +230,7 @@ func (m model) cyclerView() string {
 
 	// an open prompt or extend control has to be on screen before the timer
 	// art does, because a keypress is about to answer it
-	mandatory := m.ext != nil || m.prompt != nil || m.tp != nil
+	mandatory := m.ext != nil || m.prompt != nil || pending
 	status := func(rows int) []string {
 		if rows < 1 {
 			return nil
@@ -234,13 +238,22 @@ func (m model) cyclerView() string {
 		if m.ext != nil {
 			return m.extendRows(cw, rows)
 		}
-		if out := m.flashRows(cw, rows); out != nil {
-			return out
+		// a prompt outranks everything, because a keypress is about to answer
+		// it. a pending task confirm is next, because it has to show the item
+		// it is asking about. a write error outranks the rest: held and done
+		// are states that outlast the few seconds the error is on screen.
+		if m.prompt != nil {
+			return sourceRows(m.sourceLine(), cw, w, rows)
 		}
-		if m.prompt == nil && m.s.Held == "" && m.s.Timer != timerDone {
-			return m.statusRows(m.s.Current, cw, w, rows)
+		if !pending {
+			if out := m.flashRows(cw, rows); out != nil {
+				return out
+			}
+			if m.s.Held != "" || m.s.Timer == timerDone {
+				return sourceRows(m.sourceLine(), cw, w, rows)
+			}
 		}
-		return sourceRows(m.sourceLine(), cw, w, rows)
+		return m.statusRows(m.s.Current, cw, w, rows)
 	}
 
 	var block []string

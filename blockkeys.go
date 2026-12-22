@@ -9,7 +9,10 @@ import (
 // the main screen. with no blocks configured the app is the cycler it was
 // before blocks existed.
 func (m model) updateMain(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	// the task confirm is modal: a keypress is already an answer to it
+	// the task confirm is modal, but only while the screen that draws it is
+	// still up. a block ending under it would otherwise leave a prompt that
+	// answers a keypress without ever being on screen.
+	m.dropStaleTaskConfirm()
 	if m.tp != nil {
 		return m.answerTaskConfirm(msg)
 	}

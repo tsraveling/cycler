@@ -18,6 +18,9 @@ const (
 	taskColMax = 60
 	// columns an entry keeps for itself however deep it sits
 	taskMinText = 8
+	// the box glyphs are East Asian Ambiguous, so a row carrying one budgets a
+	// spare column for terminals that draw them wide
+	taskSlack = 1
 	// what marks the ancestors a constrained form had to drop
 	taskElide = "(...)"
 )
@@ -117,18 +120,44 @@ func (e taskEntry) lead() string {
 	return e.glyph + " "
 }
 
+// the spare column a glyph row reserves
+func (e taskEntry) slack() int {
+	if e.glyph == "" {
+		return 0
+	}
+	return taskSlack
+}
+
 // the entry wrapped to col columns, continuations aligned to the text column
 func (e taskEntry) lines(col int) []string {
-	return wrapIndented(spaces(e.pad(col)), e.lead(), e.label, e.style, col)
+	return wrapIndented(spaces(e.pad(col)), e.lead(), e.label, e.style, col-e.slack())
 }
 
 // the entry on one line, cut to fit. the constrained forms truncate rather
 // than wrap, because a row spent on a wrap is a row of the tree lost.
+//
+// the label is never squeezed below the width truncWidth needs to mark its own
+// cut: a deep entry sheds its indent, then its markers. below that the trailing
+// … costs more than the room it was given and the row grows past col, which
+// re-wraps the whole panel.
 func (e taskEntry) line(col int) string {
-	ind := spaces(e.pad(col))
-	used := lipgloss.Width(ind) + lipgloss.Width(e.prefix) + lipgloss.Width(e.lead()) + lipgloss.Width(e.suffix)
-	body := truncWidth(e.label, max(1, col-used))
-	return ind + grayStyle.Render(e.prefix) + e.style.Render(e.lead()+body) + grayStyle.Render(e.suffix)
+	lead := e.lead()
+	pre, suf, ind := e.prefix, e.suffix, e.pad(col)
+	used := func() int {
+		return ind + lipgloss.Width(pre) + lipgloss.Width(lead) + lipgloss.Width(suf) + e.slack()
+	}
+	room := func() bool { return col-used() >= ellipsisCols }
+	if !room() {
+		ind = 0
+	}
+	if !room() {
+		suf = ""
+	}
+	if !room() {
+		pre = ""
+	}
+	body := truncWidth(e.label, max(ellipsisCols, col-used()))
+	return spaces(ind) + grayStyle.Render(pre) + e.style.Render(lead+body) + grayStyle.Render(suf)
 }
 
 // wraps body under a fixed lead, aligning every continuation past it
@@ -243,13 +272,14 @@ func taskRows(t *mdTree, pending, cw, rows int) []string {
 	}
 	col := max(taskMinText, min(cw, taskColMax))
 	full := t.entries(chain, pending)
+	collapsed := collapseDone(full)
 
-	for _, es := range [][]taskEntry{full, collapseDone(full)} {
+	for _, es := range [][]taskEntry{full, collapsed} {
 		if out, ok := fitEntries(es, col, rows); ok {
 			return placeTask(out, cw, col)
 		}
 	}
-	if out, ok := fitTrim(collapseDone(full), col, rows); ok {
+	if out, ok := fitTrim(collapsed, col, rows); ok {
 		return placeTask(out, cw, col)
 	}
 

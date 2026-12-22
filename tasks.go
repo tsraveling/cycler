@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -74,15 +76,20 @@ func parseTree(body string) *mdTree {
 	return t
 }
 
-// the first open top-level item, then the first open item at each level under
-// it, ending at the current item. empty when nothing is open.
+// the first open item in file order, then the first open item at each level
+// under it, ending at the current item. empty when nothing is open.
 func (t *mdTree) chain() []int {
 	if t == nil {
 		return nil
 	}
+	// the first open item in file order, whatever its depth. normally that is
+	// the first top-level one, but an open child under a parent that was
+	// checked off still counts. parseMarkdownTodo picks the status line the
+	// same way, and the two must never name different items: the tree bolds
+	// what `t` writes.
 	root := -1
 	for i, it := range t.items {
-		if it.level == 0 && !it.checked {
+		if !it.checked {
 			root = i
 			break
 		}
@@ -178,13 +185,65 @@ func (t *mdTree) setAll(i int, checked bool) {
 	}
 }
 
-// writes the lines back, keeping the file's mode
+// writes the lines back. this is the user's own todo file, so the write goes
+// through a temp file and a rename: a crash partway cannot leave the file empty
+// or torn, only old or new. a symlinked target is written through to the file
+// it points at. the rename itself is not fsynced, so a power loss can lose the
+// edit and leave the previous file whole. a rename also swaps the inode, so
+// ownership, hard links and extended attributes are not carried over, and a
+// watcher sees a delete and a create rather than a change.
+//
+// the temp file is fsynced, which blocks the update loop. that is the same
+// trade the day state already makes in writeJSON, on a far hotter path.
+//
+// a temp file needs a writable directory, which a plain write did not, so a
+// directory that refuses one on permission grounds falls back to writing in
+// place rather than failing a file that used to work. no other error falls
+// back: a full disk would otherwise truncate the file and then fail to refill
+// it, which is the one outcome this function exists to prevent.
 func (t *mdTree) write(path string) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	return os.WriteFile(path, []byte(strings.Join(t.lines, "\n")), mode)
+	body := []byte(strings.Join(t.lines, "\n"))
+
+	// a rename needs a writable directory, not a writable file, so the
+	// permission the old in-place write enforced has to be asked for directly.
+	// a file the user made read-only on purpose stays that way.
+	if f, err := os.OpenFile(path, os.O_WRONLY, 0); err == nil {
+		f.Close()
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(path), tempPattern(path))
+	if err != nil {
+		if !errors.Is(err, fs.ErrPermission) {
+			return err
+		}
+		return os.WriteFile(path, body, mode)
+	}
+	defer os.Remove(tmp.Name())
+
+	if _, err := tmp.Write(body); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // applies one edit to the file on disk. the file is read again first and the
@@ -204,5 +263,10 @@ func editTaskFile(path string, line int, label string, fn func(*mdTree, int)) er
 	fn(t, i)
 	return t.write(path)
 }
+
+// the name a write's temp file takes. dotted, because a process killed between
+// the create and the rename leaves it behind, and these files sit in notes
+// directories that sync whatever they find.
+func tempPattern(path string) string { return "." + filepath.Base(path) + ".tmp*" }
 
 func subtaskPrompt(n int) string { return fmt.Sprintf("Complete %d subtasks?", n) }

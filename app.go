@@ -224,6 +224,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.src = msg.results
+		m.dropStaleTaskConfirm()
 		if m.f != nil && msg.preview != nil && m.f.key() == msg.from {
 			m.f.preview = *msg.preview
 		}
@@ -305,6 +306,7 @@ func (m *model) tick(now time.Time) tea.Cmd {
 		// the overrun watch against the window it is halfway through changing
 		if m.scr == scrCycler {
 			m.checkBlocks()
+			m.dropStaleTaskConfirm()
 		}
 		m.checkPhase()
 		stale := now.Sub(m.srcIssued) > srcStaleAfter && m.srcPending < maxSrcPending
@@ -320,7 +322,7 @@ func (m *model) tick(now time.Time) tea.Cmd {
 // midnight, so holding off would leave s.Date on yesterday while every block
 // decision resolves against today's wall clock.
 func (m *model) checkRollover(now time.Time) {
-	if m.scr != scrCycler || m.prompt != nil || m.tp != nil {
+	if m.scr != scrCycler || m.prompt != nil {
 		return
 	}
 	today := logicalDate(now)
