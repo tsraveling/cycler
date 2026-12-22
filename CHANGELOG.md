@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.4.0 - 2026-12-22
+#### Features
+- task system build - (f6ff0d2) - Tim Raveling
+#### Bug Fixes
+- code review - (4b8caa9) - Tim Raveling
+
+- - -
+
 ## v0.3.0 - 2026-12-09
 #### Features
 - adds cycler modes - (c10ee01) - Tim Raveling
